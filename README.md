@@ -12,7 +12,9 @@ Use the following in docker-compose.yml
 
 ```
   signflow-status-sync:
-    image: kanselarij/signflow-status-sync-service:0.0.5
+    image: kanselarij/signflow-status-sync-service:latest
+    environment:
+      ALLOW_MU_AUTH_SUDO: "true"
     restart: always
 ```
 
@@ -22,8 +24,6 @@ The following environment variables can be configured:
 |----------------------|-----------------------------------------------------------------------------|-------------|
 | `ALLOWED_DELTA_SIZE` | Maximum size of an incoming delta message body                              | `100mb`     |
 | `CRON_PATTERN`       | Cron pattern for the periodic repair of out-of-sync signflow statuses (see `POST /run`) | `0 * * * *` |
-
-When deploying this on an existing stack, run `one-off-migrations/sync-signing-statuses.sparql` once.
 
 Use following snippet in delta-notifier config:
 ```js
