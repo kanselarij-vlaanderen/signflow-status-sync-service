@@ -162,5 +162,5 @@ The same repair runs periodically in the background according to `CRON_PATTERN`.
 
 Responds with `200` once the sync has finished:
 ```json
-{ "message": "Signflow status sync completed. Synced 3 signflows." }
+{ "message": "Signflow status sync completed." }
 ```

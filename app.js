@@ -4,19 +4,15 @@ import cron from 'node-cron';
 
 import * as deltaUtil from './lib/delta-util';
 import { ALLOWED_DELTA_SIZE, ACTIVITY_PREDICATES, SUBCASE_ACTIVITY_PREDICATES } from './config';
-import { syncStatusForSignSubcase, outOfSyncSignSubcases } from './lib/status-sync-util';
+import { syncStatusForSignSubcase, syncOutOfSyncSignSubcaseStatuses } from './lib/status-sync-util';
 import { fetchSignSubcaseUri } from './lib/fetch-subcase';
 
 const CRON_PATTERN = process.env.CRON_PATTERN || '0 0 * * *';
 
-async function syncOutOfSyncSignflowStatuses () {
-  const signSubcaseUris = await outOfSyncSignSubcases();
-  console.log(`Found ${signSubcaseUris.length} signflows with a status out of sync with their activities`);
-  for (const uri of signSubcaseUris) {
-    await syncStatusForSignSubcase(uri);
-  }
-  return signSubcaseUris.length;
-}
+const UPDATEABLE_PREDICATES = [
+  ...SUBCASE_ACTIVITY_PREDICATES,
+  ...ACTIVITY_PREDICATES,
+];
 
 cron.schedule(CRON_PATTERN, async () => {
   try {
@@ -36,9 +32,9 @@ cron.schedule(CRON_PATTERN, async () => {
 app.post('/run', async (req, res, next) => {
   try {
     console.log('Running signflow status sync...');
-    const count = await syncOutOfSyncSignflowStatuses();
+    await syncOutOfSyncSignSubcaseStatuses();
     console.log('Signflow status sync completed.');
-    return res.status(200).send({ message: `Signflow status sync completed. Synced ${count} signflows.` });
+    return res.status(200).send({ message: 'Signflow status sync completed.' });
   } catch (err) {
     console.trace(err);
     const error = new Error(err.message || 'Something went wrong while running signflow status sync.');
@@ -57,19 +53,7 @@ app.post('/delta', bodyParser.json({ limit: ALLOWED_DELTA_SIZE }), async (req, r
     return; // Empty delta message received on startup?
   }
 
-  // UPDATES in group path (entities need graph-moving)
-  let updateablePredicates = [];
-  for (const predicate in SUBCASE_ACTIVITY_PREDICATES) {
-    if (SUBCASE_ACTIVITY_PREDICATES.hasOwnProperty(predicate)) {
-      updateablePredicates.push(SUBCASE_ACTIVITY_PREDICATES[predicate]);
-    }
-  }
-  for (const predicate in ACTIVITY_PREDICATES) {
-    if (ACTIVITY_PREDICATES.hasOwnProperty(predicate)) {
-      updateablePredicates.push(ACTIVITY_PREDICATES[predicate]);
-    }
-  }
-  const pathUpdates = deltaUtil.filterByPredicate(insertionDeltas, updateablePredicates);
+  const pathUpdates = deltaUtil.filterByPredicate(insertionDeltas, UPDATEABLE_PREDICATES);
   if (pathUpdates.length) {
     console.log(`Received deltas for ${pathUpdates.length} activities that might imply a change in status for their signflow.`);
   }
@@ -77,7 +61,7 @@ app.post('/delta', bodyParser.json({ limit: ALLOWED_DELTA_SIZE }), async (req, r
     let signSubcaseUri;
 
     const predicate = d.predicate.value;
-    if (Object.values(SUBCASE_ACTIVITY_PREDICATES).includes(predicate)) {
+    if (SUBCASE_ACTIVITY_PREDICATES.includes(predicate)) {
       signSubcaseUri = d.object.value;
     } else {
       signSubcaseUri = await fetchSignSubcaseUri(d.subject.value);
