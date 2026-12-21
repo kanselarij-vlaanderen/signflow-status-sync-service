@@ -57,6 +57,7 @@ app.post('/delta', bodyParser.json({ limit: ALLOWED_DELTA_SIZE }), async (req, r
   if (pathUpdates.length) {
     console.log(`Received deltas for ${pathUpdates.length} activities that might imply a change in status for their signflow.`);
   }
+  const signSubcaseUris = new Set();
   for (const d of pathUpdates) {
     let signSubcaseUri;
 
@@ -68,8 +69,11 @@ app.post('/delta', bodyParser.json({ limit: ALLOWED_DELTA_SIZE }), async (req, r
     }
 
     if (signSubcaseUri) {
-      await syncStatusForSignSubcase(signSubcaseUri);
+      signSubcaseUris.add(signSubcaseUri);
     }
+  }
+  for (const signSubcaseUri of signSubcaseUris) {
+    await syncStatusForSignSubcase(signSubcaseUri);
   }
 });
 
