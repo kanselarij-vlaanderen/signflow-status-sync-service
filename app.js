@@ -21,9 +21,14 @@ async function syncOutOfSyncSignflowStatuses () {
 cron.schedule(CRON_PATTERN, async () => {
   try {
     console.log(`[cron] Running signflow status sync (pattern: ${CRON_PATTERN})...`);
-    await syncOutOfSyncSignflowStatuses();
-    console.log('[cron] Signflow status sync completed.');
+    const response = await fetch('http://localhost/run', { method: 'POST' });
+    if (response.ok) {
+      console.log('[cron] Signflow status sync completed.');
+    } else {
+      throw new Error(`POST /run responded with status ${response.status}`);
+    }
   } catch (err) {
+    console.error('[cron] Signflow status sync failed:', err);
     console.trace(err);
   }
 });
