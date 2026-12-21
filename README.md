@@ -1,31 +1,45 @@
 # Signflow status sync service
 
-The status of a signflow in Kaleidos is derived from the existence of activities on its subcases.
+Keeps the redundant `adms:status` on `sign:Handtekenaangelegenheid` in sync with the activities on the signflow's subcases, so queries can filter on status directly.
 
-Because this is unpractical to work with in queries that require filtering on status, we added a redundant `adms:status` property to `sign:Handtekenaangelegenheid`.
+## Tutorials
 
-This service acts as a reasoner, and keeps the signflow statuses up-to-date.
+### Getting signflow statuses tracked in a stack
 
-# Installation
+This walks through wiring the service into an existing mu-semte.ch stack and checking that it does something.
 
-Use the following in docker-compose.yml
+1. The service needs to read and write the `http://mu.semte.ch/graphs/system/signing` graph regardless of who triggered the change, including its own cron job. Add it to `docker-compose.yml`:
 
-```
-  signflow-status-sync:
-    image: kanselarij/signflow-status-sync-service:latest
-    environment:
-      ALLOW_MU_AUTH_SUDO: "true"
-    restart: always
-```
+   ```yaml
+   signflow-status-sync:
+     image: kanselarij/signflow-status-sync-service:latest
+     environment:
+       ALLOW_MU_AUTH_SUDO: "true"
+     restart: always
+   ```
 
-The following environment variables can be configured:
+2. Register it with the delta-notifier for every predicate that can change a signflow's status. The seven snippets are in [How to receive delta notifications](#how-to-receive-delta-notifications) below — add them to your delta-notifier config and restart the notifier.
 
-| Name                 | Description                                                                 | Default     |
-|----------------------|-----------------------------------------------------------------------------|-------------|
-| `ALLOWED_DELTA_SIZE` | Maximum size of an incoming delta message body                              | `100mb`     |
-| `CRON_PATTERN`       | Cron pattern for the periodic repair of out-of-sync signflow statuses (see `POST /run`) | `0 * * * *` |
+3. If your stack already contains signflows, you don't have to wait for deltas to give them a status: step 4 repairs the whole graph in one go.
 
-Use following snippet in delta-notifier config:
+4. Trigger a repair and confirm it answers:
+
+   ```bash
+   curl -X POST http://signflow-status-sync/run
+   ```
+
+   ```json
+   { "message": "Signflow status sync completed." }
+   ```
+
+   The service logs `Found N sign subcases with a status out of sync with their activities`, followed by one `- <uri>` line per sign subcase it repairs. `N` is `0` when the stack is already consistent, which is the expected result on a stack you just migrated.
+
+## How-to guides
+
+### How to receive delta notifications
+
+The service repairs a sign subcase as soon as the delta-notifier reports a change. Add one entry per predicate to the delta-notifier config — all eight use the same callback:
+
 ```js
 {
   match: {
@@ -43,124 +57,61 @@ Use following snippet in delta-notifier config:
     gracePeriod: 5000,
     ignoreFromSelf: true
   }
-},
-{
-  match: {
-    predicate: {
-      type: 'uri',
-      value: 'http://mu.semte.ch/vocabularies/ext/handtekenen/voorbereidingVindtPlaatsTijdens'
-    }
-  },
-  callback: {
-    url: 'http://signflow-status-sync/delta',
-    method: 'POST'
-  },
-  options: {
-    resourceFormat: 'v0.0.1',
-    gracePeriod: 5000,
-    ignoreFromSelf: true
-  }
-},
-{
-  match: {
-    predicate: {
-      type: 'uri',
-      value: 'http://mu.semte.ch/vocabularies/ext/handtekenen/handtekeningVindtPlaatsTijdens'
-    }
-  },
-  callback: {
-    url: 'http://signflow-status-sync/delta',
-    method: 'POST'
-  },
-  options: {
-    resourceFormat: 'v0.0.1',
-    gracePeriod: 5000,
-    ignoreFromSelf: true
-  }
-},
-{
-  match: {
-    predicate: {
-      type: 'uri',
-      value: 'http://mu.semte.ch/vocabularies/ext/handtekenen/goedkeuringVindtPlaatsTijdens'
-    }
-  },
-  callback: {
-    url: 'http://signflow-status-sync/delta',
-    method: 'POST'
-  },
-  options: {
-    resourceFormat: 'v0.0.1',
-    gracePeriod: 5000,
-    ignoreFromSelf: true
-  }
-},
-{
-  match: {
-    predicate: {
-      type: 'uri',
-      value: 'http://mu.semte.ch/vocabularies/ext/handtekenen/weigeringVindtPlaatsTijdens'
-    }
-  },
-  callback: {
-    url: 'http://signflow-status-sync/delta',
-    method: 'POST'
-  },
-  options: {
-    resourceFormat: 'v0.0.1',
-    gracePeriod: 5000,
-    ignoreFromSelf: true
-  }
-},
-{
-  match: {
-    predicate: {
-      type: 'uri',
-      value: 'http://mu.semte.ch/vocabularies/ext/handtekenen/annulatieVindtPlaatsTijdens'
-    }
-  },
-  callback: {
-    url: 'http://signflow-status-sync/delta',
-    method: 'POST'
-  },
-  options: {
-    resourceFormat: 'v0.0.1',
-    gracePeriod: 5000,
-    ignoreFromSelf: true
-  }
-},
-{
-  match: {
-    predicate: {
-      type: 'uri',
-      value: 'http://mu.semte.ch/vocabularies/ext/handtekenen/afrondingVindtPlaatsTijdens'
-    }
-  },
-  callback: {
-    url: 'http://signflow-status-sync/delta',
-    method: 'POST'
-  },
-  options: {
-    resourceFormat: 'v0.0.1',
-    gracePeriod: 5000,
-    ignoreFromSelf: true
-  }
 }
 ```
 
-## Available endpoints
+Repeat the block for each of these values of `match.predicate.value`:
 
-#### POST /delta
+- `http://mu.semte.ch/vocabularies/ext/handtekenen/markeringVindtPlaatsTijdens`
+- `http://mu.semte.ch/vocabularies/ext/handtekenen/voorbereidingVindtPlaatsTijdens`
+- `http://mu.semte.ch/vocabularies/ext/handtekenen/handtekeningVindtPlaatsTijdens`
+- `http://mu.semte.ch/vocabularies/ext/handtekenen/goedkeuringVindtPlaatsTijdens`
+- `http://mu.semte.ch/vocabularies/ext/handtekenen/weigeringVindtPlaatsTijdens`
+- `http://mu.semte.ch/vocabularies/ext/handtekenen/annulatieVindtPlaatsTijdens`
+- `http://mu.semte.ch/vocabularies/ext/handtekenen/afrondingVindtPlaatsTijdens`
+- `https://data.vlaanderen.be/ns/dossier#Activiteit.startdatum`
 
-Internal endpoint for receiving deltas from the [delta-notifier](https://github.com/mu-semtech/delta-notifier)
+`ignoreFromSelf: true` matters: the service writes `adms:status` itself, and without it every repair would trigger another round.
 
-#### POST /run
+### How to repair statuses after lost deltas
 
-Repairs signflow statuses that got out of sync, e.g. because deltas were lost or not received by the service, or because an activity was removed (deletions are not handled by `/delta`). The service derives the expected status of every signflow from the activities on its sign subcase, and runs the same sync as for an incoming delta for only the signflows that have no status or another status than the expected one. Signflows that are already in sync are not touched.
+Statuses drift when deltas are lost, when the service was down, or when an activity was deleted — deletions are not handled by `/delta`. Ask the service to scan and repair instead:
 
-The same repair runs periodically in the background according to `CRON_PATTERN` (by default every hour, on the hour). The cron job calls `POST /run` on the service itself, so both paths go through the same logic.
+```bash
+curl -X POST http://signflow-status-sync/run
+```
 
-Responds with `200` once the sync has finished:
+Only sign subcases whose status is missing or differs from the derived one are touched; the rest are left alone. Nothing else is needed if `CRON_PATTERN` is left at its default, which runs the same scan hourly. To make it more or less frequent, set `CRON_PATTERN` to any standard five-field cron expression.
+
+## Reference
+
+### Configuration
+
+| Name                 | Type     | Default     | Description                                                                                  |
+|----------------------|----------|-------------|----------------------------------------------------------------------------------------------|
+| `ALLOWED_DELTA_SIZE` | `string` | `'100mb'`   | Maximum size of an incoming `/delta` request body.                                            |
+| `CRON_PATTERN`       | `string` | `'0 * * * *'` | Five-field cron pattern for the periodic repair. The default runs every hour, on the hour. |
+
+`CRON_PATTERN` is evaluated in the container's timezone, not UTC. The cron job calls `POST /run` on the service itself rather than invoking the sync directly, so the endpoint and the periodic repair always run identical logic.
+
+### Endpoints
+
+#### `POST /delta`
+
+Internal endpoint for deltas from the [delta-notifier](https://github.com/mu-semtech/delta-notifier). Responds `202` immediately and then processes the message.
+
+Only deltas that add or change a status-relevant predicate are acted upon; the service collects the affected sign subcases, deduplicates them, and syncs each one. `adms:status` itself is ignored so the service does not react to its own writes.
+
+#### `POST /run`
+
+Scans every signflow in the `http://mu.semte.ch/graphs/system/signing` graph, derives the expected status from the activities on each sign subcase, and repairs every signflow whose status is missing or wrong. Signflows that are already in sync are not touched.
+
+Responds `200` once the sync has finished:
+
 ```json
 { "message": "Signflow status sync completed." }
 ```
+
+Responds `500` if the scan or a repair fails. The response body carries the error message.
+
+Both endpoints run the sync with elevated privileges, so the service must be able to write to the signing graph regardless of the calling session.
