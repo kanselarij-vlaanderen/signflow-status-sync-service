@@ -2,10 +2,9 @@
   "name": "signflow-status-sync-service",
   "version": "0.0.5",
   "description": "Microservice to keep the status of signflows up to date when adding activities",
+  "type": "module",
   "dependencies": {
-    "@lblod/mu-auth-sudo": "^0.6.1",
-    "body-parser": "^1.19.0",
-    "lodash.groupby": "^4.6.0"
+    "node-cron": "^3.0.3"
   },
   "devDependencies": {},
   "scripts": {
